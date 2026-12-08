@@ -11,28 +11,32 @@ import type {
   AppNotification,
   CatalogueHabit,
   ChatMessage,
+  ConsistencyPoint,
   ChatMode,
   CoachReply,
   DailyLog,
   DailyLogInput,
   Dashboard,
   Forecast,
+  HabitKind,
   HabitStatus,
   HabitsData,
   Me,
   OutcomePrompt,
   Profile,
+  User,
   UserUpdate,
+  WeeklyReport,
 } from "@/types";
 import { firebaseAuth } from "./firebase";
 import { MSG } from "./messages";
-import { normalizeDashboard, normalizeForecast } from "./normalize";
+import { normalizeDashboard, normalizeForecast, normalizeWeeklyReport } from "./normalize";
 import { endSession } from "./session";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 
-/** The hosted backend can take a while to wake up after being idle, so allow for that. */
-const TIMEOUT_MS = 60_000;
+/** The hosted backend sleeps when idle and can take about a minute to wake (API-INTEGRATION.md asks for ~90 s). */
+const TIMEOUT_MS = 90_000;
 
 export class ApiError extends Error {
   constructor(
@@ -126,6 +130,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   throw new ApiError("unauthorized", MSG.sessionExpired, 401);
 }
 
+/** For the few endpoints that need no login (health, coach disclaimer). */
+async function publicGet<T>(path: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch {
+    throw new ApiError("network", MSG.network);
+  }
+  if (!res.ok) throw await toApiError(res);
+  return camelize<T>(await res.json());
+}
+
 const get = <T>(path: string) => request<T>("GET", path);
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(method, path, body ?? {});
 
@@ -133,7 +149,8 @@ const send = <T>(method: string, path: string, body?: unknown) => request<T>(met
 
 // auth
 export const getMe = () => get<Me>("/api/auth/me");
-export const updateMe = (patch: UserUpdate) => send<Me>("PATCH", "/api/auth/me", patch);
+/** Returns the account WITHOUT `next`: merge it into the cached `me`, don't replace it (see `mergeMe` in query.ts). */
+export const updateMe = (patch: UserUpdate) => send<User>("PATCH", "/api/auth/me", patch);
 export const deleteAccountRequest = () => send<{ message: string }>("POST", "/api/auth/delete-account");
 
 // profile (onboarding)
@@ -152,13 +169,22 @@ export const postDailyLog = async (log: DailyLogInput): Promise<Dashboard> =>
 // dashboard / forecast
 export const getDashboard = async (): Promise<Dashboard> => normalizeDashboard(await get<unknown>("/api/dashboard/current"));
 export const getForecast = async (): Promise<Forecast> => normalizeForecast(await get<unknown>("/api/dashboard/forecast"));
-export const getWeeklyReport = (weekStart?: string) =>
-  get<Record<string, unknown>>(`/api/reports/weekly${weekStart ? `?week_start=${encodeURIComponent(weekStart)}` : ""}`);
+/** FR-23. `weekStart` is a Monday (YYYY-MM-DD); omitted = the current week. */
+export const getWeeklyReport = async (weekStart?: string): Promise<WeeklyReport> =>
+  normalizeWeeklyReport(await get<unknown>(`/api/reports/weekly${weekStart ? `?week_start=${encodeURIComponent(weekStart)}` : ""}`));
+
+// scores
+/** Daily Consistency Score history, oldest first (1-365 days). */
+export const getConsistencyHistory = (days = 30) => get<ConsistencyPoint[]>(`/api/scores/consistency?days=${days}`);
+/** `null` = not enough data yet (never show it as 0). */
+export const getResistency = () => get<{ resistency: number | null }>("/api/scores/resistency");
 
 // habits
 export const getHabits = () => get<HabitsData>("/api/habits");
 export const getHabitCatalogue = () => get<CatalogueHabit[]>("/api/habits/catalogue");
 export const addHabit = (habitId: string) => send<HabitsData>("POST", "/api/habits", { habitId });
+/** The student's own habit (typed name). Counts toward the same 5-per-list limit. */
+export const addCustomHabit = (name: string, kind: HabitKind) => send<HabitsData>("POST", "/api/habits", { name, kind });
 export const removeHabit = (habitId: string) => request<HabitsData>("DELETE", `/api/habits/${encodeURIComponent(habitId)}`);
 export const checkHabit = (habitId: string, status: HabitStatus | null) =>
   send<HabitsData>("PUT", `/api/habits/${encodeURIComponent(habitId)}/check`, { status });
@@ -172,6 +198,12 @@ export const sendCoachMessage = (message: string, mode: ChatMode = "vent") =>
   send<CoachReply>("POST", "/api/coach/messages", { message, mode });
 export const getCoachHistory = () => get<ChatMessage[]>("/api/coach/messages");
 export const clearCoachHistory = () => request<void>("DELETE", "/api/coach/messages");
+/** No login needed. */
+export const getCoachDisclaimer = () => publicGet<{ disclaimer: string }>("/api/coach/disclaimer");
+
+// health (no login needed): also wakes the sleeping free-tier server early
+export const getHealth = () =>
+  publicGet<{ status: string; environment?: string; models?: { available: boolean; version?: string | null; reason?: string | null } }>("/api/health");
 
 // notifications
 export const getNotifications = () => get<AppNotification[]>("/api/notifications");

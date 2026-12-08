@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AuthCard, AuthLink } from "@/components/AuthCard";
 import { Button, ButtonLink, Field, FormAlert } from "@/components/ui";
+import { getHealth } from "@/lib/api";
 import { signUp } from "@/lib/auth";
 import { toAuthError } from "@/lib/authErrors";
 import { MSG } from "@/lib/messages";
 import { hasErrors, validateSignup, type FieldErrors } from "@/lib/validation";
+import { useSlow } from "@/lib/useSlow";
 
 type Fields = "name" | "email" | "password" | "confirm";
 
@@ -19,6 +21,12 @@ export default function SignupPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const slow = useSlow(busy, 8000);
+
+  // Start waking the hosted API now, so logging in and onboarding after verification are quick.
+  useEffect(() => {
+    getHealth().catch(() => undefined);
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -90,6 +98,11 @@ export default function SignupPage() {
         <Button type="submit" size="lg" className="w-full" disabled={busy}>
           {busy ? "Creating account…" : "Create account"}
         </Button>
+        {slow && (
+          <p role="status" className="text-center text-xs text-muted">
+            This is taking longer than usual. Please keep this page open and check your internet connection.
+          </p>
+        )}
       </form>
     </AuthCard>
   );

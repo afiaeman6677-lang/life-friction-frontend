@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Lock } from "lucide-react";
 import { AuthCard, AuthLink } from "@/components/AuthCard";
 import { Button, Field, FormAlert } from "@/components/ui";
-import { ApiError, getMe } from "@/lib/api";
+import { ApiError, getHealth, getMe } from "@/lib/api";
 import { logOut, resendVerification, signIn } from "@/lib/auth";
 import { toAuthError } from "@/lib/authErrors";
 import { MSG } from "@/lib/messages";
@@ -26,6 +26,11 @@ export function LoginForm() {
   /** Which step is running, so a slow step is visible instead of a silent spinner. */
   const [stage, setStage] = useState<"signin" | "account">("signin");
   const [slow, setSlow] = useState(false);
+
+  // Wake the hosted API (it sleeps when idle) while the student types, so GET /auth/me after login is fast.
+  useEffect(() => {
+    getHealth().catch(() => undefined);
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

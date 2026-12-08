@@ -39,6 +39,7 @@ import { Button, ErrorCard, FormAlert, Loading } from "@/components/ui";
 import { ApiError, postDailyLog } from "@/lib/api";
 import { MSG } from "@/lib/messages";
 import { invalidate, setQueryData, useQuery } from "@/lib/query";
+import { useSlow } from "@/lib/useSlow";
 import type { DailyLog, FrictionOutcome, Level, Mood, OutcomePrompt, Progress, Stress, Workload, YesterdayRating } from "@/types";
 
 /** SRS FR-07: sleep is logged in half-hour steps between 4 and 10 hours. */
@@ -227,6 +228,7 @@ function CheckInForm({
   const [progress, setProgress] = useState<Progress | null>(existing?.progress ?? null);
   const [sleep, setSleep] = useState(existing ? Math.min(SLEEP_MAX, Math.max(SLEEP_MIN, existing.sleepHours)) : 7);
   const [saving, setSaving] = useState(false);
+  const slow = useSlow(saving, 8000);
   const [error, setError] = useState("");
   const complete = stress && workload && mood && progress;
   const touched = stress || workload || mood || progress || sleep !== 7;
@@ -246,7 +248,7 @@ function CheckInForm({
       }
       const dashboard = await postDailyLog({ stress, workload, mood, progress, sleepHours: sleep, ...(yesterday && { yesterday }) });
       setQueryData("dashboard", dashboard);
-      invalidate("todayLog", "outcomePrompt", "forecast", "notifications", "habits");
+      invalidate("todayLog", "outcomePrompt", "forecast", "notifications", "habits", "weeklyReport", "consistencyHistory", "logHistory");
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : MSG.server);
@@ -374,6 +376,11 @@ function CheckInForm({
             {saving ? "Analyzing your day…" : existing ? "Update & go to Dashboard" : "Continue to Dashboard"}{" "}
             {!saving && <ArrowRight className="h-5 w-5" aria-hidden />}
           </Button>
+          {slow && (
+            <p role="status" className="mt-2 max-w-sm text-xs text-muted">
+              Waking up the server, this can take up to a minute the first time. Please keep this page open.
+            </p>
+          )}
           {!complete && <p className="mt-2 text-xs text-muted">Answer all four questions to continue.</p>}
           {touched && (
             <button type="button" onClick={clearAnswers} className="mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-navy-700 hover:bg-brand-50">

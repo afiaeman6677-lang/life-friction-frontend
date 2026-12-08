@@ -13,8 +13,10 @@ import type {
   Intervention,
   Level,
   LevelResult,
+  RiskLevel,
   TimeOfDayBucket,
   TrendPoint,
+  WeeklyReport,
 } from "@/types";
 
 type Obj = Record<string, unknown>;
@@ -97,11 +99,15 @@ export function levelResult(v: unknown): LevelResult | null {
 
 const FRICTIONS: Friction[] = ["Fatigue", "Distraction", "Low Motivation", "Cognitive Overload"];
 
-function friction(v: unknown): Dashboard["friction"] {
+export function toFriction(v: unknown): Friction | null {
   const raw = text(isObj(v) ? pick(v, "label", "name", "class") : v);
   if (!raw) return null;
   const key = raw.toLowerCase().replace(/[_-]+/g, " ");
-  const label = FRICTIONS.find((f) => f.toLowerCase() === key);
+  return FRICTIONS.find((f) => f.toLowerCase() === key) ?? null;
+}
+
+function friction(v: unknown): Dashboard["friction"] {
+  const label = toFriction(v);
   if (!label) return null;
   const c = isObj(v) ? num(v.confidence) : null;
   return { label, confidence: c === null ? 0 : Math.round(c <= 1 ? c * 100 : c) };
@@ -129,6 +135,7 @@ export function normalizeLog(v: unknown): DailyLog | null {
     timeBucket: text(v.timeBucket) as DailyLog["timeBucket"],
     createdAt: text(v.createdAt),
     updatedAt: text(v.updatedAt),
+    ...(isObj(v.outcome) && { outcome: v.outcome as unknown as DailyLog["outcome"] }),
   };
 }
 
@@ -165,15 +172,20 @@ function timeOfDay(v: unknown): TimeOfDayBucket[] {
       if (!isObj(b)) continue;
       const bucket = text(pick(b, "bucket", "name", "label", "timeBucket"));
       if (!bucket) continue;
+      // backend: avg_productivity is null (and enough = false) while a bucket has too few check-ins
+      const avg = score(pick(b, "avgProductivity", "avg", "avgPct", "average", "score", "pct", "value", "productivity"));
       rows.push({
         bucket,
-        // backend: avg_productivity (null while a bucket has too few check-ins)
-        avg: score(pick(b, "avgProductivity", "avg", "avgPct", "average", "score", "pct", "value", "productivity")) ?? 0,
-        count: num(pick(b, "count", "n", "logs")) ?? 1,
+        avg: avg ?? 0,
+        count: num(pick(b, "count", "n", "logs")) ?? 0,
+        enough: typeof b.enough === "boolean" ? b.enough : avg !== null,
       });
     }
   } else if (isObj(raw)) {
-    for (const [bucket, val] of Object.entries(raw)) rows.push({ bucket, avg: score(val) ?? 0, count: 1 });
+    for (const [bucket, val] of Object.entries(raw)) {
+      const avg = score(val);
+      rows.push({ bucket, avg: avg ?? 0, count: 1, enough: avg !== null });
+    }
   }
   return rows;
 }
@@ -183,7 +195,7 @@ function intervention(v: unknown): Intervention | null {
   const title = text(v.title);
   const message = text(v.message);
   if (!title && !message) return null;
-  return { id: text(v.id), title, message, ventMode: v.ventMode === true };
+  return { id: text(v.id), title, message, ventMode: v.ventMode === true, actedOn: typeof v.actedOn === "boolean" ? v.actedOn : null };
 }
 
 /** backend: { available, message, items: [{ x, y, r, text }] }; while locked, show its message instead. */
@@ -199,10 +211,19 @@ function patternInsights(v: unknown): string[] {
   return msg ? [msg] : [];
 }
 
+/** Productivity explanation: { top_driver: {feature, text} | null, top_affector, ranked, message }. */
 function drivers(explanations: unknown) {
   const e = isObj(explanations) ? explanations : {};
   const p = isObj(e.productivity) ? e.productivity : e;
-  return { topDriver: text(pick(p, "topDriver")), topAffector: text(pick(p, "topAffector")) };
+  return {
+    topDriver: text(pick(p, "topDriver")),
+    topAffector: text(pick(p, "topAffector")),
+    explanationMessage: typeof p.message === "string" ? p.message.trim() : "",
+  };
+}
+
+function risk(v: unknown): RiskLevel | null {
+  return toLevelName(v);
 }
 
 export function normalizeDashboard(raw: unknown): Dashboard {
@@ -212,15 +233,19 @@ export function normalizeDashboard(raw: unknown): Dashboard {
   const tod = isObj(root.timeOfDay) ? root.timeOfDay : {};
   const trendRaw = root.trend7d ?? root.trend;
   const patterns = root.patterns;
-  const { topDriver, topAffector } = drivers(analysis.explanations);
+  const { topDriver, topAffector, explanationMessage } = drivers(analysis.explanations);
 
   const warnings = textList(analysis.warnings);
   const trendPoints = trend(trendRaw);
+  const buckets = timeOfDay(tod);
 
   return {
+    date: text(root.date),
     consistency: score(root.consistency) ?? 0,
     resistency: score(root.resistency),
     hasLogToday: root.hasLogToday === true,
+    noLogMessage: text(root.noLogMessage),
+    totalLogs: num(root.totalLogs) ?? 0,
     lastLog: normalizeLog(root.lastLog),
     status: text(analysis.status),
     message: text(analysis.message),
@@ -229,13 +254,18 @@ export function normalizeDashboard(raw: unknown): Dashboard {
     friction: friction(analysis.friction),
     topDriver,
     topAffector,
+    explanationMessage,
+    procrastinationRisk: risk(proc.risk),
     procrastinationBanner: text(proc.banner),
     warnings,
     intervention: intervention(analysis.intervention),
     suggestion: text(analysis.suggestion),
     trend: trendPoints,
     trendAvailable: isObj(trendRaw) ? trendRaw.available !== false && trendPoints.length > 0 : false,
-    timeOfDay: timeOfDay(tod),
+    trendMessage: isObj(trendRaw) ? text(trendRaw.message) : "",
+    timeOfDay: buckets,
+    timeOfDayAvailable: tod.available === undefined ? buckets.length > 0 : tod.available === true,
+    timeOfDayMessage: text(tod.message),
     bestBucket: text(pick(tod, "bestBucket")),
     insights: patternInsights(patterns).slice(0, 4),
   };
@@ -245,16 +275,44 @@ export function normalizeForecast(raw: unknown): Forecast {
   const root = isObj(raw) ? raw : {};
   const productivity = levelResult(root.productivity);
   const focus = levelResult(root.focus);
-  const { topDriver, topAffector } = drivers(root.explanations);
+  const { topDriver, topAffector, explanationMessage } = drivers(root.explanations);
   return {
     available: root.available === undefined ? !!(productivity || focus) : root.available === true,
     message: text(root.message),
+    date: text(root.date),
     productivity,
     focus,
+    friction: toFriction(root.friction),
     consistency: score(root.consistency),
     resistency: score(root.resistency),
     warnings: textList(root.warnings),
+    procrastinationRisk: risk(root.procrastinationRisk),
     topDriver,
     topAffector,
+    explanationMessage,
+  };
+}
+
+/** backend: { week_start, week_end, checkins, available, message, avg_productivity{pct,level}, avg_focus, best_day{date,label}, most_frequent_friction, consistency_change } */
+export function normalizeWeeklyReport(raw: unknown): WeeklyReport {
+  const root = isObj(raw) ? raw : {};
+  const avg = (v: unknown) => {
+    const r = levelResult(v);
+    return r ? { pct: r.pct, level: r.level } : null;
+  };
+  const best = isObj(root.bestDay) ? root.bestDay : null;
+  const bestDate = best ? text(best.date) : "";
+  const avgProductivity = avg(root.avgProductivity);
+  return {
+    weekStart: text(root.weekStart),
+    weekEnd: text(root.weekEnd),
+    checkins: num(root.checkins) ?? 0,
+    available: root.available === undefined ? !!avgProductivity : root.available === true,
+    message: text(root.message),
+    avgProductivity,
+    avgFocus: avg(root.avgFocus),
+    bestDay: bestDate ? { date: bestDate, label: text(best!.label) || weekday(bestDate) } : null,
+    mostFrequentFriction: toFriction(root.mostFrequentFriction),
+    consistencyChange: num(root.consistencyChange) ?? 0,
   };
 }

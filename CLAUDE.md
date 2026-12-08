@@ -39,7 +39,7 @@ Local Firebase: from this folder (it has `firebase.json`) run `firebase emulator
 
   Use these tokens and don't hard-code new hex colors.
 - Icons come from **lucide-react** only. Decorative icons get `aria-hidden`.
-- No chart library. Use `TrendChart`, `Gauge` and `Ring` from `src/components/charts.tsx`.
+- Charts use **ApexCharts** (`react-apexcharts`, the chart library of the Minimal kit), loaded client-only. Use `TrendChart`, `Gauge` and `RadialScore` from `src/components/charts.tsx`, or `Chart` / `ChartLegends` from `src/components/chart/chart.tsx` with `chartOptions()` from `src/components/chart/options.ts` (the kit's shared defaults and the `CHART` color tokens) for new charts. Don't hand-draw SVG charts.
 - Font: Manrope via `next/font` (`--font-app`, set in `src/app/layout.tsx`).
 
 ## Architecture
@@ -47,7 +47,8 @@ Local Firebase: from this folder (it has `firebase.json`) run `firebase emulator
 ```
 src/app/                       routes
   (app)/layout.tsx             <AppShell>: auth/onboarding guard, header nav (desktop), bottom nav (mobile)
-  onboarding/page.tsx          one client component, `step` state 0–6
+  (app)/progress/page.tsx      weekly report, 30/90-day consistency chart, check-in history
+  onboarding/page.tsx          one client component, `step` state 0–6; `?edit=1` = edit answers from Settings (options in components/profileOptions.ts)
 src/components/                shared UI (ui.tsx has Button, ButtonLink, Card, PageTitle, Field, FormAlert); LoginForm.tsx
 src/lib/firebase.ts, auth.ts   Firebase Auth client + auth actions (real)
 src/lib/validation.ts, messages.ts, authErrors.ts   form validation, SRS messages, Firebase error mapping
@@ -64,7 +65,8 @@ src/types/index.ts             domain types
 - **Writing data:** call the function in `api.ts`, then `setQueryData(name, response)` (when the response is the new state) or `invalidate(...names)`. Never call `fetch` directly, and never show raw errors: `ApiError.message` is already user-friendly.
 - **Derived values** (levels, scores, friction, drivers) come from the API; pages don't compute ML-like values.
 - The dashboard / forecast / report endpoints are documented only as free-form JSON, so `normalize.ts` reads them defensively. The real shapes are in the backend repo's `API-INTEGRATION.md` §5 and `app/services/insights.py` (https://github.com/afiaeman6677-lang/life-friction-backend); when they differ, fix `normalize.ts` (with a test in `api.test.ts` using the backend's exact field names), not the pages.
-- Not wired yet (no screen uses them): `GET /reports/weekly` (`getWeeklyReport`), `GET /logs` history (`listLogs`), `GET /profile` (`getProfile`).
+- Every endpoint in the OpenAPI spec is wired. `/progress` uses the weekly report, consistency history and log history; Settings uses `GET /profile` and links to `/onboarding?edit=1`. `GET /health` and `GET /coach/disclaimer` need no login (`publicGet`).
+- `PATCH /auth/me` returns `UserOut`, which has no `next`: apply it with `mergeMe()` from `query.ts`, never `setQueryData("me", …)`.
 - Log in as a verified account, and make sure the backend's CORS allows the frontend origin.
 
 ## Domain rules (keep the UI consistent with these)
@@ -95,7 +97,7 @@ src/types/index.ts             domain types
 
 ## Design source
 
-The UI follows the team's prototypes in `docs/prototypesss.docx` (15 screens) and the mockups in `docs/SCOPE-DOCUMENT-FYP-final-last.pdf` §14. `docs/` lives only in the private team repo and is git-ignored here, because this repo is public. Visual language: soft blue canvas, white rounded cards (`rounded-2xl`, `border-brand-100`), navy pill navigation, leaf and blob decorations (`<Decor />`).
+The UI follows the team's prototypes in `docs/prototypesss.docx` (15 screens) and the mockups in `docs/SCOPE-DOCUMENT-FYP-final-last.pdf` §14. `docs/` lives only in the private team repo and is git-ignored here, because this repo is public. Visual language: soft blue canvas, white rounded cards (`rounded-2xl`, `border-brand-100`), navy pill navigation, leaf and blob decorations (`<Decor />`). (A flatter sidebar redesign was tried on 2026-12-08 and rolled back at the client's request; only its Habits page and the ApexCharts charts were kept.)
 
 ## Rules for agents
 

@@ -38,14 +38,15 @@ Main navigation: Today · Habits · Forecast · AI Coach · Settings
 | `/dashboard` | Today | Greeting, Productivity & Focus level cards, friction type, today's intervention, Consistency & Resistency gauges, suggestion, 7-day trend (toggle productivity/focus), top driver/affector, best time of day, insights | 7.3, 7.7 FE-1, FE-3 |
 | `/habits` | Behavior Impact Engine | 5 positive + 5 negative habits, add (+) / remove (−), daily tick, AI insight, Resistency | 7.8 |
 | `/forecast` | Next Day Predictions | Next-day Productivity/Focus, % rings (productivity, focus, consistency, resistance), weekly forecast, why + early warnings, mini AI Coach chat | 7.4, 7.7 FE-2 |
+| `/progress` | Your Progress | Weekly report (week by week), Consistency Score over 30/90 days, check-in history with the student's own ratings | 7.7 FE-4, 7.8 FE-4 |
 | `/coach` | AI Coach | **Vent Mode** chat (Coach tab commented out for now), friction context, medical disclaimer | 7.6 |
 | `/settings` | General Settings | Account, update login, language, nudges on/off, about, terms, privacy, log out | — |
 
-**Still missing (for later):** the weekly report page (7.7 FE-4), in-app notifications/alerts (7.5), and the "best study time / task difficulty" recommendation (7.5 FE-6).
+**Still missing (for later):** the "best study time / task difficulty" recommendation (7.5 FE-6) beyond the dashboard suggestion.
 
 ## 4. API contract (implemented in backend)
 
-FastAPI in [`../backend`](../backend/README.md), with data in Firestore, deployed at https://lifefriction-api.onrender.com. The authoritative shapes are the live OpenAPI docs at `https://lifefriction-api.onrender.com/api/docs` and [`../backend/API-INTEGRATION.md`](../backend/API-INTEGRATION.md). Every page is wired to these endpoints through `src/lib/api.ts` (the weekly report has no screen yet).
+FastAPI in [`../backend`](../backend/README.md), with data in Firestore, deployed at https://lifefriction-api.onrender.com. The authoritative shapes are the live OpenAPI docs at `https://lifefriction-api.onrender.com/api/docs` and [`../backend/API-INTEGRATION.md`](../backend/API-INTEGRATION.md). Every page is wired to these endpoints through `src/lib/api.ts`.
 
 - **Login is Firebase Auth in the browser** (`src/lib/auth.ts`): sign-up, verification email, login, reset and logout. There are no register or login endpoints on the API.
 - Every API call sends `Authorization: Bearer <await user.getIdToken()>` and, once, `X-Timezone`. Unverified emails get 403.
@@ -71,6 +72,8 @@ FastAPI in [`../backend`](../backend/README.md), with data in Firestore, deploye
 | `POST /api/coach/messages` | `{message, mode:"vent"\|"coach"}` | `{user_message, reply, emotion, crisis, disclaimer, helpline}` |
 | `GET/DELETE /api/coach/messages` | — | history / `204` |
 | `GET /api/notifications`, `POST /api/notifications/read` | `{ids[]}` | list / `204` |
+| `GET /api/scores/consistency?days=`, `GET /api/scores/resistency` | — | `[{date, score}]` / `{resistency}` |
+| `GET /api/coach/disclaimer`, `GET /api/health` (no login) | — | `{disclaimer}` / `{status, models}` |
 
 **Rules the frontend follows with the real API** (all handled since the integration, 2026-12-04):
 - The sleep slider is 4–10 h in 0.5 steps (SRS FR-07).
