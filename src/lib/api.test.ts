@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MSG } from "./messages";
-import { levelForScore, normalizeDashboard, normalizeForecast, score, text } from "./normalize";
+import { levelForScore, normalizeDashboard, normalizeForecast, normalizeWeeklyReport, score, text } from "./normalize";
 
 const getIdToken = vi.fn();
 const authStateReady = vi.fn().mockResolvedValue(undefined);
@@ -12,7 +12,24 @@ vi.mock("./firebase", () => ({
   firebaseAuth: () => ({ authStateReady, get currentUser() { return currentUser; } }),
 }));
 
-const { ApiError, camelize, getTodayLog, snakeKeys, markNotificationsRead, getHabits, getOutcomePrompt, postDailyLog } = await import("./api");
+const {
+  ApiError,
+  camelize,
+  getTodayLog,
+  snakeKeys,
+  markNotificationsRead,
+  getHabits,
+  getOutcomePrompt,
+  postDailyLog,
+  getConsistencyHistory,
+  getResistency,
+  getCoachDisclaimer,
+  getHealth,
+  getWeeklyReport,
+  markInterventionActed,
+  addHabit,
+  addCustomHabit,
+} = await import("./api");
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -154,13 +171,17 @@ describe("normalizers", () => {
     expect(d.trend).toHaveLength(7);
     expect(d.trend[6]).toMatchObject({ productivity: 31, focus: 55 });
     expect(d.trend[0].productivity).toBeNull();
-    expect(d.timeOfDay).toEqual([{ bucket: "Morning", avg: 70, count: 3 }]);
-    expect(d.intervention).toMatchObject({ title: "Lighten the load", ventMode: false });
+    expect(d.timeOfDay).toEqual([{ bucket: "Morning", avg: 70, count: 3, enough: true }]);
+    expect(d.intervention).toMatchObject({ title: "Lighten the load", ventMode: false, actedOn: null });
     expect(d.insights).toEqual(["Sleep matters"]);
   });
 
   it("normalizeDashboard(): the backend's real field names (time_of_day, patterns)", () => {
     // Shapes copied from backend app/services/insights.py (time_of_day(), correlations()).
+    expect(normalizeDashboard(camelize({ time_of_day: { available: false, message: "Keep logging (2/7).", buckets: [], best_bucket: null } }))).toMatchObject({
+      timeOfDayAvailable: false,
+      timeOfDayMessage: "Keep logging (2/7).",
+    });
     const unlocked = normalizeDashboard(
       camelize({
         time_of_day: {
@@ -179,8 +200,8 @@ describe("normalizers", () => {
       }),
     );
     expect(unlocked.timeOfDay).toEqual([
-      { bucket: "Morning", avg: 0, count: 1 },
-      { bucket: "Night", avg: 72, count: 4 },
+      { bucket: "Morning", avg: 0, count: 1, enough: false },
+      { bucket: "Night", avg: 72, count: 4, enough: true },
     ]);
     expect(unlocked.bestBucket).toBe("Night");
     expect(unlocked.insights).toEqual(["Better sleep tends to come with higher productivity for you (r = 0.62)."]);
@@ -206,5 +227,190 @@ describe("normalizers", () => {
     const f = normalizeForecast({ available: true, productivity: { level: "High", pct: 80 }, focus: "Medium", consistency: 55, resistency: 0.4, warnings: [{ message: "w" }] });
     expect(f).toMatchObject({ available: true, consistency: 55, resistency: 40, warnings: ["w"] });
     expect(f.focus).toMatchObject({ level: "Medium", pct: 55 });
+  });
+});
+
+describe("full backend contract (shapes from backend app/services/insights.py + app_routes.py)", () => {
+  it("normalizeDashboard(): every field of insights.dashboard()", () => {
+    const d = normalizeDashboard(
+      camelize({
+        date: "2026-12-08",
+        has_log_today: false,
+        no_log_message: "You haven't checked in today",
+        consistency: 15,
+        resistency: 50,
+        total_logs: 4,
+        last_log: { log_date: "2026-12-07", sleep_hours: 6, stress: "Low", workload: "Light", mood: "Good", progress: "Partially done", time_bucket: "Night" },
+        analysis: {
+          status: "ok",
+          message: null,
+          productivity: { level: "Medium", pct: 58, probs: { Low: 0.2, Medium: 0.5, High: 0.3 } },
+          focus: { level: "Low", pct: 34, probs: {} },
+          friction: { label: "Fatigue", confidence: 0.81, probs: {} },
+          explanations: {
+            productivity: { top_driver: null, top_affector: null, ranked: [], message: "Your inputs were balanced today, no single factor stood out." },
+            focus: null,
+          },
+          procrastination: { risk: "High", signals: ["repeated_not_started"], banner: "Looks like starting has been hard lately." },
+          warnings: [],
+          intervention: { id: "2026-12-07", rule_id: "R1", code: "reduce_workload", title: "Lighten today's load", message: "m", vent_mode: false, acted_on: true },
+          suggestion: "s",
+        },
+        trend_7d: {
+          available: false,
+          message: "Trends appear after your second check-in.",
+          points: [{ date: "2026-12-07", label: "Mon", productivity_pct: 58, productivity_level: "Medium", focus_pct: 34, focus_level: "Low" }],
+        },
+        time_of_day: { available: false, message: "Keep logging, insights unlock after 7 check-ins (4/7).", buckets: [], best_bucket: null },
+        patterns: { available: false, message: "Keep logging, insights unlock after 7 check-ins (4/7).", items: [] },
+      }),
+    );
+    expect(d).toMatchObject({
+      date: "2026-12-08",
+      hasLogToday: false,
+      noLogMessage: "You haven't checked in today",
+      totalLogs: 4,
+      consistency: 15,
+      resistency: 50,
+      topDriver: "",
+      topAffector: "",
+      explanationMessage: "Your inputs were balanced today, no single factor stood out.",
+      procrastinationRisk: "High",
+      procrastinationBanner: "Looks like starting has been hard lately.",
+      intervention: { id: "2026-12-07", ventMode: false, actedOn: true },
+      trendAvailable: false,
+      trendMessage: "Trends appear after your second check-in.",
+      timeOfDayAvailable: false,
+    });
+    expect(d.friction).toEqual({ label: "Fatigue", confidence: 81 });
+    expect(d.lastLog?.timeBucket).toBe("Night");
+  });
+
+  it("normalizeDashboard(): a brand-new account (analysis and last_log are null)", () => {
+    const d = normalizeDashboard(camelize({ date: "2026-12-08", has_log_today: false, consistency: 0, resistency: null, total_logs: 0, last_log: null, analysis: null }));
+    expect(d).toMatchObject({ lastLog: null, productivity: null, intervention: null, resistency: null, totalLogs: 0 });
+  });
+
+  it("normalizeForecast(): friction, risk, date and the balanced-explanation message", () => {
+    const f = normalizeForecast(
+      camelize({
+        available: true,
+        message: null,
+        date: "2026-12-09",
+        assumed_inputs: { sleep_hours: 6.5 },
+        consistency: 20,
+        resistency: null,
+        warnings: ["Short sleep three nights running"],
+        procrastination_risk: "Medium",
+        friction: { label: "Cognitive Overload", probs: {} },
+        productivity: { level: "Low", pct: 30, probs: { Low: 0.7 } },
+        focus: { level: "High", pct: 80, probs: {} },
+        explanations: { productivity: { top_driver: { feature: "progress", text: "Steady task progress" }, top_affector: null, message: null }, focus: null },
+      }),
+    );
+    expect(f).toMatchObject({
+      available: true,
+      date: "2026-12-09",
+      friction: "Cognitive Overload",
+      procrastinationRisk: "Medium",
+      resistency: null,
+      topDriver: "Steady task progress",
+      topAffector: "",
+      explanationMessage: "",
+      warnings: ["Short sleep three nights running"],
+    });
+    // Fewer than 3 logs: only the message matters.
+    expect(normalizeForecast(camelize({ available: false, message: "Your forecast will appear after 3 check-ins." }))).toMatchObject({
+      available: false,
+      message: "Your forecast will appear after 3 check-ins.",
+      friction: null,
+      procrastinationRisk: null,
+    });
+  });
+
+  it("normalizeWeeklyReport(): available and locked weeks", () => {
+    expect(
+      normalizeWeeklyReport(
+        camelize({
+          week_start: "2026-12-07",
+          week_end: "2026-12-13",
+          checkins: 4,
+          available: true,
+          message: null,
+          avg_productivity: { pct: 62, level: "Medium" },
+          avg_focus: { pct: 75, level: "High" },
+          best_day: { date: "2026-12-09", label: "Wednesday" },
+          most_frequent_friction: "Distraction",
+          consistency_change: -3,
+        }),
+      ),
+    ).toEqual({
+      weekStart: "2026-12-07",
+      weekEnd: "2026-12-13",
+      checkins: 4,
+      available: true,
+      message: "",
+      avgProductivity: { pct: 62, level: "Medium" },
+      avgFocus: { pct: 75, level: "High" },
+      bestDay: { date: "2026-12-09", label: "Wednesday" },
+      mostFrequentFriction: "Distraction",
+      consistencyChange: -3,
+    });
+    expect(
+      normalizeWeeklyReport(camelize({ week_start: "2026-12-07", week_end: "2026-12-13", checkins: 1, available: false, message: "Not enough check-ins this week for a full report." })),
+    ).toMatchObject({ available: false, checkins: 1, avgProductivity: null, bestDay: null, mostFrequentFriction: null, consistencyChange: 0 });
+  });
+
+  it("calls the reports and scores endpoints with their query parameters", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { week_start: "2026-11-30", checkins: 0, available: false, message: "x" }));
+    expect((await getWeeklyReport("2026-11-30")).weekStart).toBe("2026-11-30");
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/reports\/weekly\?week_start=2026-11-30$/);
+
+    fetchMock.mockResolvedValueOnce(json(200, [{ date: "2026-12-07", score: 12 }]));
+    expect(await getConsistencyHistory(90)).toEqual([{ date: "2026-12-07", score: 12 }]);
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/api\/scores\/consistency\?days=90$/);
+
+    fetchMock.mockResolvedValueOnce(json(200, { resistency: null }));
+    expect(await getResistency()).toEqual({ resistency: null });
+  });
+
+  it("marks an intervention by its id with a snake_case body", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await markInterventionActed("2026-12-07", true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/interventions\/2026-12-07\/acted$/);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ acted_on: true });
+  });
+
+  it("adds a catalogue habit by id, or the student's own habit by name and kind", async () => {
+    const empty = { positive: [], negative: [], resistency: null, ai_insight: "", max_per_kind: 5 };
+    fetchMock.mockResolvedValueOnce(json(201, empty)).mockResolvedValueOnce(json(201, empty));
+    await addHabit("regular_breaks");
+    await addCustomHabit("Read for 20 minutes", "positive");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ habit_id: "regular_breaks" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ name: "Read for 20 minutes", kind: "positive" });
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/api\/habits$/);
+  });
+
+  it("calls the public endpoints (disclaimer, health) without a login token", async () => {
+    currentUser = null; // works even when signed out
+    fetchMock.mockResolvedValueOnce(json(200, { disclaimer: "Not a replacement for therapy." }));
+    expect(await getCoachDisclaimer()).toEqual({ disclaimer: "Not a replacement for therapy." });
+    expect(fetchMock.mock.calls[0][1]?.headers?.Authorization).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(json(200, { status: "ok", models: { available: true, version: "v1", reason: null } }));
+    expect(await getHealth()).toMatchObject({ status: "ok", models: { available: true } });
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/api\/health$/);
+  });
+});
+
+describe("mergeMe()", () => {
+  it("keeps the routing hint `next` when a PATCH /auth/me response (UserOut, no `next`) arrives", async () => {
+    const { mergeMe, peekQuery, setQueryData } = await import("./query");
+    const base = { id: "u", email: "a@b.c", fullName: "Ali", timezone: "UTC", language: "en", notificationsEnabled: true, retrainingConsent: false, isVerified: true, onboarded: true };
+    setQueryData("me", { ...base, next: "dashboard" });
+    mergeMe({ ...base, fullName: "Ali Khan" });
+    expect(peekQuery("me")).toMatchObject({ fullName: "Ali Khan", next: "dashboard" });
   });
 });

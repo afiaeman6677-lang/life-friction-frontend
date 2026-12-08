@@ -19,6 +19,7 @@ function Coach() {
   const [clearError, setClearError] = useState("");
   const { data: history } = useQuery("coachHistory");
   const { data: dash } = useQuery("dashboard");
+  const { data: disclaimer } = useQuery("coachDisclaimer");
 
   async function onClear() {
     setClearError("");
@@ -83,8 +84,11 @@ function Coach() {
 
       <p className="mt-6 flex items-start gap-2 rounded-xl bg-white/80 p-3 text-xs text-muted">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        The AI Coach is a behavioral coach, not a replacement for a certified clinical psychologist or professional therapy. If you are in crisis,
-        please contact a professional or your university counselling service.
+        {/* Server text (GET /api/coach/disclaimer); the built-in copy shows while it loads or if it fails, so it is never missing. */}
+        <span>
+          {disclaimer?.disclaimer || "The AI Coach is a behavioral coach, not a replacement for a certified clinical psychologist or professional therapy."} If you
+          are in crisis, please contact a professional or your university counselling service.
+        </span>
       </p>
     </div>
   );

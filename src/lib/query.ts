@@ -12,16 +12,25 @@ import { useEffect, useSyncExternalStore } from "react";
 import * as api from "./api";
 import { ApiError } from "./api";
 import { MSG } from "./messages";
+import type { User } from "@/types";
+
+/** Progress page: how far back the consistency chart and check-in history go. */
+export const HISTORY_DAYS = 90;
 
 const QUERIES = {
   me: api.getMe,
+  profile: api.getProfile,
   todayLog: api.getTodayLog,
   outcomePrompt: api.getOutcomePrompt,
   dashboard: api.getDashboard,
   forecast: api.getForecast,
+  weeklyReport: () => api.getWeeklyReport(),
+  consistencyHistory: () => api.getConsistencyHistory(HISTORY_DAYS),
+  logHistory: () => api.listLogs(HISTORY_DAYS),
   habits: api.getHabits,
   catalogue: api.getHabitCatalogue,
   coachHistory: api.getCoachHistory,
+  coachDisclaimer: api.getCoachDisclaimer,
   notifications: api.getNotifications,
 } as const;
 
@@ -85,6 +94,16 @@ export function setQueryData<N extends QueryName>(name: N, data: DataOf<N> | ((p
   const cur = entry(name);
   const next = typeof data === "function" ? (data as (p: DataOf<N> | undefined) => DataOf<N>)(cur.data as DataOf<N> | undefined) : data;
   put(name, { status: "ready", data: next, error: null, stale: false, gen: cur.gen + 1, at: Date.now() });
+}
+
+/**
+ * Applies a PATCH /api/auth/me response. It has no `next`, so it is merged into the cached `me`
+ * (replacing it would drop the routing hint the app shell and onboarding rely on).
+ */
+export function mergeMe(user: User) {
+  const prev = entry("me").data as DataOf<"me"> | undefined;
+  if (prev) setQueryData("me", { ...prev, ...user });
+  else invalidate("me");
 }
 
 /** Mark queries out of date; mounted components refetch right away, others on next visit. */

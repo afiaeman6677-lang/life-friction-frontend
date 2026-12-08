@@ -6,6 +6,9 @@ import { HeartHandshake, RotateCcw, SendHorizontal } from "lucide-react";
 import { sendChat, useChatUi } from "@/lib/chat";
 import { useQuery } from "@/lib/query";
 
+/** The API rejects longer messages (MSG_TOO_LONG). */
+const MAX_MESSAGE = 1000;
+
 /**
  * Full chat (AI Coach page), or `compact` entry box (Forecast widget): the compact box sends the
  * message and takes the user to /coach, where the conversation and reply are shown.
@@ -48,13 +51,18 @@ export function ChatPanel({ compact = false, vent = false }: { compact?: boolean
         id={inputId}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        maxLength={2000}
+        maxLength={MAX_MESSAGE}
         placeholder={compact ? "Ask your AI Coach..." : "Type your message..."}
         className={`min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-slate-500 ${compact ? "py-1.5 text-sm" : "py-2.5"}`}
       />
       <button type="submit" disabled={!text.trim() || ui.typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy-800 text-white disabled:opacity-40" aria-label="Send">
         <SendHorizontal className="h-5 w-5" aria-hidden />
       </button>
+      {!compact && text.length > MAX_MESSAGE - 100 && (
+        <span className="shrink-0 text-xs text-muted" aria-live="polite">
+          {text.length}/{MAX_MESSAGE}
+        </span>
+      )}
     </form>
   );
 

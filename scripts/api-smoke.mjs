@@ -13,7 +13,7 @@
  * Firebase key and API URL come from .env.local.
  */
 import { readFileSync } from "node:fs";
-import { normalizeDashboard, normalizeForecast } from "../src/lib/normalize.ts";
+import { normalizeDashboard, normalizeForecast, normalizeWeeklyReport } from "../src/lib/normalize.ts";
 
 const args = new Set(process.argv.slice(2));
 const WRITE = args.has("--write");
@@ -173,6 +173,11 @@ if (fcRes.status === 200) {
 // 7. Reports + scores
 const weekly = await expectCall("Weekly report", "GET", "/api/reports/weekly");
 console.log("   weekly keys →", Object.keys(weekly.json ?? {}).join(", ") || "(none)");
+if (weekly.json) {
+  const w = normalizeWeeklyReport(camelize(weekly.json));
+  check("Weekly report reads (week start + check-ins)", !!w.weekStart, `${w.weekStart}, ${w.checkins} check-ins, available=${w.available}`);
+  if (w.available) check("Weekly report has averages", !!(w.avgProductivity && w.avgFocus), short(w, 160));
+}
 const cons = await expectCall("Consistency series", "GET", "/api/scores/consistency?days=7");
 check("Consistency series is an array", Array.isArray(cons.json), short(cons.json?.[0], 120));
 await expectCall("Resistency score", "GET", "/api/scores/resistency");

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -14,18 +15,20 @@ import {
   LogOut,
   PencilLine,
   ShieldCheck,
+  Target,
   Trash2,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { ErrorCard, Loading, PageTitle } from "@/components/ui";
 import { Select } from "@/components/Select";
+import { FACTORS, TYPES, optionTitle } from "@/components/profileOptions";
 import { ApiError, updateMe } from "@/lib/api";
 import { changePassword, deleteAccount, logOut } from "@/lib/auth";
 import { toAuthError } from "@/lib/authErrors";
 import { resetChatUi } from "@/lib/chat";
 import { MSG } from "@/lib/messages";
-import { clearQueries, setQueryData, useQuery } from "@/lib/query";
+import { clearQueries, mergeMe, setQueryData, useQuery } from "@/lib/query";
 import { endSession } from "@/lib/session";
 import { validateNewPassword } from "@/lib/validation";
 import type { UserUpdate } from "@/types";
@@ -87,6 +90,64 @@ function Toggle({ checked, onChange, labelledBy }: { checked: boolean; onChange:
   );
 }
 
+/** Onboarding answers (GET /api/profile), with a link to change them. */
+function ProfileSummary() {
+  const { data: profile, error, reload } = useQuery("profile");
+  const chips = (items: string[]) => (
+    <span className="flex flex-wrap gap-1.5">
+      {items.map((t) => (
+        <span key={t} className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-navy-800 ring-1 ring-brand-100">
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+  return (
+    <Group title="Your Profile">
+      <div className="space-y-4 px-5 py-4 text-sm">
+        {error && !profile ? (
+          <p className="text-muted">
+            {error.message}{" "}
+            <button type="button" onClick={reload} className="font-semibold text-brand-600 underline">
+              Retry
+            </button>
+          </p>
+        ) : profile === undefined ? (
+          <p className="text-muted">Loading…</p>
+        ) : profile === null ? (
+          <p className="text-muted">You haven&apos;t answered the getting-to-know-you questions yet.</p>
+        ) : (
+          <>
+            <div>
+              <p className="mb-1.5 font-medium text-muted">How you describe yourself</p>
+              {chips(profile.behaviorTypes.map((id) => optionTitle(TYPES, id)))}
+            </div>
+            <div>
+              <p className="mb-1.5 font-medium text-muted">What affects you most</p>
+              {chips(
+                profile.frictionFactors.map((id) =>
+                  id === "other" && profile.otherFactor ? `Other: ${profile.otherFactor}` : optionTitle(FACTORS, id),
+                ),
+              )}
+            </div>
+            <div>
+              <p className="mb-1.5 font-medium text-muted">Your goals</p>
+              {chips(profile.goals)}
+            </div>
+          </>
+        )}
+      </div>
+      <Link href="/onboarding?edit=1" className="flex min-h-14 items-center gap-3 px-5 py-3 font-medium transition hover:bg-brand-50">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+          <Target className="h-4.5 w-4.5" aria-hidden />
+        </span>
+        <span className="flex-1">{profile ? "Update your answers" : "Answer the questions"}</span>
+        <ChevronRight className="h-5 w-5 text-muted" aria-hidden />
+      </Link>
+    </Group>
+  );
+}
+
 type Panel = null | "account" | "login" | "terms" | "privacy" | "delete";
 type Notice = { tone: "ok" | "error"; text: string };
 
@@ -113,7 +174,7 @@ export default function SettingsPage() {
     setQueryData("me", { ...before, ...patch });
     setNotice(null);
     try {
-      setQueryData("me", await updateMe(patch));
+      mergeMe(await updateMe(patch));
     } catch (err) {
       setQueryData("me", before);
       setNotice({ tone: "error", text: err instanceof ApiError ? err.message : MSG.server });
@@ -129,7 +190,7 @@ export default function SettingsPage() {
     setBusy(true);
     setPanelError("");
     try {
-      setQueryData("me", await updateMe({ fullName: name }));
+      mergeMe(await updateMe({ fullName: name }));
       setNotice({ tone: "ok", text: "Account updated." });
       setPanel(null);
     } catch (err) {
@@ -278,6 +339,9 @@ export default function SettingsPage() {
       </div>
 
       <div className="mx-auto mt-8 max-w-xl">
+        <div className="mb-8">
+          <ProfileSummary />
+        </div>
         <Group title="About">
           <Row icon={Info}>
             <span className="font-medium">LifeFriction</span>

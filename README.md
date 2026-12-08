@@ -65,7 +65,8 @@ predictions, friction, scores, interventions and AI Coach replies all come from 
 | `/check-in` | Daily 5-second log |
 | `/dashboard` | Today: current productivity, focus, friction, intervention, scores, 7-day trend |
 | `/habits` | 5 positive + 5 negative habits, Resistency |
-| `/forecast` | Next-day predictions, weekly forecast, early warnings |
+| `/forecast` | Next-day predictions, likely friction, early warnings |
+| `/progress` | Weekly report, Consistency Score over 30/90 days, check-in history |
 | `/coach` | AI Coach chat with Vent Mode |
 | `/settings` | Account, preferences, about |
 

@@ -10,7 +10,7 @@ import { Decor } from "./Decor";
 import { NotificationBell } from "./NotificationBell";
 import { ErrorCard, Loading } from "./ui";
 import { updateMe } from "@/lib/api";
-import { setQueryData, useQuery } from "@/lib/query";
+import { mergeMe, useQuery } from "@/lib/query";
 import { endSession } from "@/lib/session";
 
 const NAV = [
@@ -44,7 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!tz || tz === me.timezone || sessionStorage.getItem("lf_tz_synced")) return;
     sessionStorage.setItem("lf_tz_synced", "1");
     updateMe({ timezone: tz })
-      .then((updated) => setQueryData("me", updated))
+      .then(mergeMe)
       .catch(() => undefined); // not critical: the X-Timezone header still applies per request
   }, [me]);
 

@@ -30,7 +30,7 @@ vi.mock("@/lib/auth", () => ({
 
 // After Firebase accepts the login the form asks the API where to send the student (GET /api/auth/me).
 const getMe = vi.fn();
-vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), getMe: (...a: unknown[]) => getMe(...a) }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), getMe: (...a: unknown[]) => getMe(...a), getHealth: vi.fn().mockResolvedValue({ status: "ok" }) }));
 vi.mock("@/lib/query", () => ({ clearQueries: vi.fn() }));
 
 const { LoginForm } = await import("./LoginForm");

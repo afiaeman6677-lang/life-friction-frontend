@@ -12,8 +12,8 @@ export type TimeBucket = "Morning" | "Afternoon" | "Night";
 /* Everything below mirrors the backend (camelCase; api.ts converts). */
 /* ------------------------------------------------------------------ */
 
-/** GET /api/auth/me */
-export interface Me {
+/** PATCH /api/auth/me response (UserOut): the account without the routing hint. */
+export interface User {
   id: string;
   email: string;
   fullName: string;
@@ -23,6 +23,10 @@ export interface Me {
   retrainingConsent: boolean;
   isVerified: boolean;
   onboarded: boolean;
+}
+
+/** GET /api/auth/me (MeOut): the account plus where to go after login. */
+export interface Me extends User {
   next: "onboarding" | "check_in" | "dashboard" | string;
 }
 
@@ -169,19 +173,31 @@ export interface TimeOfDayBucket {
   bucket: string;
   avg: number;
   count: number;
+  /** False while this bucket has too few check-ins for an average (avg is then 0). */
+  enough: boolean;
 }
 
 export interface Intervention {
+  /** The log date (YYYY-MM-DD): the id for POST /api/interventions/{id}/acted. */
   id: string;
   title: string;
   message: string;
   ventMode: boolean;
+  /** null = not answered yet. */
+  actedOn: boolean | null;
 }
 
+export type RiskLevel = "Low" | "Medium" | "High";
+
 export interface Dashboard {
+  /** The student's local "today" (YYYY-MM-DD). */
+  date: string;
   consistency: number;
   resistency: number | null;
   hasLogToday: boolean;
+  /** Shown when there is no check-in today. */
+  noLogMessage: string;
+  totalLogs: number;
   lastLog: DailyLog | null;
   /** Backend status/message when predictions can't be made yet (e.g. not enough data). */
   status: string;
@@ -191,13 +207,19 @@ export interface Dashboard {
   friction: { label: Friction; confidence: number } | null;
   topDriver: string;
   topAffector: string;
+  /** Shown when no single factor stood out (no driver and no affector). */
+  explanationMessage: string;
+  procrastinationRisk: RiskLevel | null;
   procrastinationBanner: string;
   warnings: string[];
   intervention: Intervention | null;
   suggestion: string;
   trend: TrendPoint[];
   trendAvailable: boolean;
+  trendMessage: string;
   timeOfDay: TimeOfDayBucket[];
+  timeOfDayAvailable: boolean;
+  timeOfDayMessage: string;
   bestBucket: string;
   insights: string[];
 }
@@ -205,11 +227,37 @@ export interface Dashboard {
 export interface Forecast {
   available: boolean;
   message: string;
+  /** The day being forecast (tomorrow, YYYY-MM-DD). */
+  date: string;
   productivity: LevelResult | null;
   focus: LevelResult | null;
+  friction: Friction | null;
   consistency: number | null;
   resistency: number | null;
   warnings: string[];
+  procrastinationRisk: RiskLevel | null;
   topDriver: string;
   topAffector: string;
+  explanationMessage: string;
+}
+
+/** GET /api/reports/weekly (FR-23). The averages are null while `available` is false. */
+export interface WeeklyReport {
+  weekStart: string;
+  weekEnd: string;
+  checkins: number;
+  available: boolean;
+  message: string;
+  avgProductivity: { pct: number; level: Level } | null;
+  avgFocus: { pct: number; level: Level } | null;
+  bestDay: { date: string; label: string } | null;
+  mostFrequentFriction: Friction | null;
+  /** Points gained or lost on the Consistency Score this week. */
+  consistencyChange: number;
+}
+
+/** GET /api/scores/consistency: one point per day. */
+export interface ConsistencyPoint {
+  date: string;
+  score: number;
 }

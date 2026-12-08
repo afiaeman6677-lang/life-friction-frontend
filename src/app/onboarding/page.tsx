@@ -1,69 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import {
-  ArrowRight,
-  BatteryLow,
-  BookOpen,
-  Brain,
-  CalendarCheck,
-  Check,
-  ChevronLeft,
-  Clock,
-  Crosshair,
-  Frown,
-  Globe,
-  Heart,
-  Loader2,
-  MoreHorizontal,
-  Moon,
-  Plus,
-  ShieldCheck,
-  Sparkles,
-  Smartphone,
-  SmartphoneNfc,
-  Sprout,
-  Target,
-  TrendingUp,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { ArrowRight, BookOpen, Brain, Check, ChevronLeft, Heart, Loader2, Moon, Plus, ShieldCheck, Sparkles, Sprout, Target } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { Decor } from "@/components/Decor";
 import { Button, ErrorCard, FormAlert, Loading } from "@/components/ui";
-import { ApiError, putProfile } from "@/lib/api";
+import { FACTORS, GOALS, MAX_GOALS, MAX_GOAL_LENGTH, MAX_TYPES, TYPES, type Option } from "@/components/profileOptions";
+import { ApiError, getHealth, putProfile } from "@/lib/api";
 import { MSG } from "@/lib/messages";
 import { invalidate, setQueryData, useQuery } from "@/lib/query";
-
-/** BR-07: at most two behavior types. */
-const MAX_TYPES = 2;
-
-type Option = { id: string; title: string; text: string; icon: LucideIcon; tone?: string };
-
-const TYPES: Option[] = [
-  { id: "distracted", title: "Easily distracted", text: "I get distracted often and find it hard to focus.", icon: SmartphoneNfc },
-  { id: "overthinker", title: "Overthinker", text: "My mind is always busy with too many thoughts.", icon: Brain },
-  { id: "low-motivation", title: "Low motivation", text: "I struggle to find motivation to start things.", icon: Frown },
-  { id: "tired", title: "Consistent but tired", text: "I try to stay consistent but always feel exhausted.", icon: BatteryLow },
-  { id: "last-minute", title: "Last-minute worker", text: "I work best under pressure and at the last moment.", icon: Clock },
-];
-
-const FACTORS: Option[] = [
-  { id: "tired", title: "Tired", text: "I feel physically or mentally exhausted often.", icon: Moon, tone: "amber" },
-  { id: "distracted", title: "Distracted", text: "I get distracted easily, especially by my phone.", icon: Smartphone, tone: "pink" },
-  { id: "confused", title: "Confused", text: "I get stuck or unclear about what to do.", icon: Zap, tone: "violet" },
-  { id: "no-motivation", title: "No motivation", text: "I struggle to find the will to start anything.", icon: Frown, tone: "amber" },
-  { id: "environment", title: "Environment", text: "My surroundings or situation affect my productivity.", icon: Globe, tone: "teal" },
-  { id: "other", title: "Other", text: "Something else affects my productivity.", icon: MoreHorizontal, tone: "slate" },
-];
-
-const GOALS: Option[] = [
-  { id: "Improve focus", title: "Improve focus", text: "Stay focused and get more done.", icon: Crosshair },
-  { id: "Study consistently", title: "Study consistently", text: "Build a consistent study routine.", icon: CalendarCheck },
-  { id: "Reduce procrastination", title: "Reduce procrastination", text: "Stop delaying and take action on time.", icon: Clock },
-  { id: "Improve productivity", title: "Improve productivity", text: "Make the most of your time every day.", icon: TrendingUp },
-];
+import { useSlow } from "@/lib/useSlow";
+import type { Profile } from "@/types";
 
 // Class names must be written out in full: Tailwind only generates classes it finds literally in the source.
 const TONES: Record<string, { border: string; selected: string; bg: string; text: string }> = {
@@ -161,22 +109,50 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * `/onboarding` is the first-run flow. `/onboarding?edit=1` (from Settings) reopens questions 1-3
+ * prefilled from GET /api/profile and saves straight back, without the intro or the promise.
+ */
 export default function OnboardingPage() {
+  return (
+    <Suspense>
+      <OnboardingGate />
+    </Suspense>
+  );
+}
+
+function OnboardingGate() {
+  const edit = useSearchParams().get("edit") === "1";
+  const { data: profile, error, reload } = useQuery("profile");
+  if (edit && profile === undefined)
+    return <Shell>{error ? <div className="flex flex-1 items-center justify-center px-4"><ErrorCard message={error.message} onRetry={reload} /></div> : <Loading />}</Shell>;
+  return <Onboarding edit={edit} initial={edit ? (profile ?? null) : null} />;
+}
+
+const PRESET_GOALS = new Set(GOALS.map((g) => g.id));
+
+function Onboarding({ edit, initial }: { edit: boolean; initial: Profile | null }) {
   const router = useRouter();
   const { data: me, error: meError, reload } = useQuery("me");
-  const [step, setStep] = useState(0);
-  const [types, setTypes] = useState<string[]>([]);
-  const [factors, setFactors] = useState<string[]>([]);
-  const [otherFactor, setOtherFactor] = useState("");
+  const [step, setStep] = useState(edit ? 1 : 0);
+  const [types, setTypes] = useState<string[]>(initial?.behaviorTypes.slice(0, MAX_TYPES) ?? []);
+  const [factors, setFactors] = useState<string[]>(initial?.frictionFactors ?? []);
+  const [otherFactor, setOtherFactor] = useState(initial?.otherFactor ?? "");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [goals, setGoals] = useState<string[]>([]);
-  const [customGoals, setCustomGoals] = useState<string[]>([]);
+  const [goals, setGoals] = useState<string[]>(initial?.goals ?? []);
+  const [customGoals, setCustomGoals] = useState<string[]>(initial?.goals.filter((g) => !PRESET_GOALS.has(g)) ?? []);
   const [goalInput, setGoalInput] = useState("");
   const [analysis, setAnalysis] = useState(0);
+  const slow = useSlow(saving);
+
+  // Wake the hosted API while the student answers, so saving the profile at the end is quick.
+  useEffect(() => {
+    getHealth().catch(() => undefined);
+  }, []);
 
   // Someone who already finished onboarding has nothing to do here (only checked before they start).
-  const alreadyDone = !!me?.onboarded && step === 0;
+  const alreadyDone = !edit && !!me?.onboarded && step === 0;
   useEffect(() => {
     if (alreadyDone) router.replace("/dashboard");
     else if (meError?.status === 401) router.replace("/login");
@@ -194,7 +170,7 @@ export default function OnboardingPage() {
     else if (list.length < max) set([...list, id]);
   };
 
-  const back = () => setStep((s) => Math.max(0, s - 1));
+  const back = () => (edit && step === 1 ? router.push("/settings") : setStep((s) => Math.max(0, s - 1)));
   const firstName = me?.fullName.split(" ")[0] ?? "";
 
   /** Turns the typed goal into its own selected card. Returns the goal list including it. */
@@ -203,11 +179,33 @@ export default function OnboardingPage() {
     if (!text) return goals;
     const existing = [...GOALS.map((g) => g.id), ...customGoals].find((g) => g.toLowerCase() === text.toLowerCase());
     const id = existing ?? text;
+    if (!goals.includes(id) && goals.length >= MAX_GOALS) return goals; // full: the hint below explains
     if (!existing) setCustomGoals((c) => [...c, text]);
     const next = goals.includes(id) ? goals : [...goals, id];
     setGoals(next);
     setGoalInput("");
     return next;
+  }
+
+  /** Edit mode: save the changed answers and go back to Settings. */
+  async function saveChanges(goalList: string[]) {
+    if (saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const saved = await putProfile({
+        behaviorTypes: types,
+        frictionFactors: factors,
+        otherFactor: factors.includes("other") && otherFactor.trim() ? otherFactor.trim() : null,
+        goals: goalList,
+        commitmentAccepted: true,
+      });
+      setQueryData("profile", saved);
+      router.push("/settings");
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : MSG.server);
+      setSaving(false);
+    }
   }
 
   async function agree() {
@@ -223,7 +221,7 @@ export default function OnboardingPage() {
         commitmentAccepted: true,
       });
       if (me) setQueryData("me", { ...me, onboarded: true, next: "check_in" });
-      invalidate("me");
+      invalidate("me", "profile");
       router.push("/check-in");
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : MSG.server);
@@ -363,6 +361,7 @@ export default function OnboardingPage() {
                 id="goal-input"
                 value={goalInput}
                 onChange={(e) => setGoalInput(e.target.value)}
+                maxLength={MAX_GOAL_LENGTH}
                 placeholder="Type your goal here… e.g. Improve my CGPA this semester"
                 className="min-w-0 flex-1 rounded-xl border-2 border-brand-200 bg-white px-4 py-3.5 outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
               />
@@ -371,7 +370,13 @@ export default function OnboardingPage() {
               </Button>
             </div>
           </form>
-          <p className="mt-6 text-sm font-semibold text-navy-800">Choose from suggestions{customGoals.length > 0 && " or your own goals"}</p>
+          <p className="mt-6 text-sm font-semibold text-navy-800">
+            Choose from suggestions{customGoals.length > 0 && " or your own goals"}{" "}
+            <span className="font-medium text-brand-700" aria-live="polite">
+              ({goals.length}/{MAX_GOALS}
+              {goals.length >= MAX_GOALS && ", tap one to remove it"})
+            </span>
+          </p>
           <div className="mt-3 flex flex-wrap justify-center gap-3">
             {[
               ...GOALS,
@@ -382,22 +387,31 @@ export default function OnboardingPage() {
                 o={o}
                 className="w-[calc(50%-0.375rem)] lg:w-[calc(25%-0.5625rem)]"
                 selected={goals.includes(o.id)}
-                onClick={() => toggle(goals, setGoals, o.id)}
+                onClick={() => toggle(goals, setGoals, o.id, MAX_GOALS)}
               />
             ))}
           </div>
           <div className="mt-8 text-center">
+            {saveError && (
+              <div className="mx-auto mb-4 max-w-md text-left">
+                <FormAlert>{saveError}</FormAlert>
+              </div>
+            )}
             <Button
               size="lg"
               className="w-full max-w-xs"
-              disabled={goals.length === 0 && !goalInput.trim()}
+              disabled={(goals.length === 0 && !goalInput.trim()) || saving}
               onClick={() => {
                 // A goal typed but not yet added still counts.
-                if (addCustomGoal().length > 0) setStep(4);
+                const list = addCustomGoal();
+                if (list.length === 0) return;
+                if (edit) void saveChanges(list);
+                else setStep(4);
               }}
             >
-              Next <ArrowRight className="h-5 w-5" aria-hidden />
+              {edit ? (saving ? "Saving…" : "Save changes") : "Next"} {!edit && <ArrowRight className="h-5 w-5" aria-hidden />}
             </Button>
+            {slow && <p role="status" className="max-w-xs text-center text-xs text-muted">Waking up the server, this can take up to a minute the first time. Please keep this page open.</p>}
           </div>
         </main>
       </Shell>
@@ -479,8 +493,9 @@ export default function OnboardingPage() {
           </div>
         )}
         <Button size="lg" className="mt-8 min-w-40" onClick={agree} disabled={saving}>
-          {saving ? "Saving…" : "I Agree"}
+          {saving ? "Setting up your account…" : "I Agree"}
         </Button>
+        {slow && <p role="status" className="mt-3 max-w-xs text-center text-xs text-muted">Waking up the server, this can take up to a minute the first time. Please keep this page open.</p>}
       </main>
     </Shell>
   );
