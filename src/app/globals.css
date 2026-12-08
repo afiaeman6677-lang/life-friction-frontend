@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+/* LifeFriction palette — taken from the team's prototypes (soft blue + navy). */
+@theme {
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dce8fe;
+  --color-brand-200: #bfd5fd;
+  --color-brand-300: #93b8fa;
+  --color-brand-400: #5f93f5;
+  --color-brand-500: #3b73ec;
+  --color-brand-600: #2458d8;
+  --color-brand-700: #1d46b0;
+  --color-navy-700: #1e3a5f;
+  --color-navy-800: #17304f;
+  --color-navy-900: #0f2440;
+  /* "Medium" level (client color #ADD9E6). Light, so text on it must be dark (navy), never white. */
+  --color-medium: #add9e6;
+  --color-medium-deep: #7ec0d6;
+  --color-canvas: #f6f9ff;
+  --color-ink: #0f1c33;
+  --color-muted: #5b6b86;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Tailwind 4 resets buttons to the plain arrow: show the hand on everything clickable. */
+@layer base {
+  a[href],
+  button:not(:disabled),
+  summary,
+  select,
+  input[type="range"],
+  input[type="checkbox"],
+  input[type="radio"],
+  label[for],
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="option"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+@keyframes lf-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-fade-up {
+  animation: lf-fade-up 0.35s ease-out both;
+}
+
+/* ---------- Glass + motion helpers (dashboard) ---------- */
+
+/* In the components layer so Tailwind utilities (e.g. a tinted bg-* or border-*) can still override them. */
+@layer components {
+  .glass {
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.42));
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
+    border: 1px solid rgb(255 255 255 / 0.75);
+    box-shadow:
+      0 10px 34px rgb(36 88 216 / 0.1),
+      inset 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .glass-hover {
+    transition:
+      transform 0.25s ease,
+      box-shadow 0.25s ease;
+  }
+  .glass-hover:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      0 18px 44px rgb(36 88 216 / 0.16),
+      inset 0 1px 0 rgb(255 255 255 / 0.95);
+  }
+}
+
+@keyframes lf-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lf-drift {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(28px, -22px) scale(1.1);
+  }
+}
+@keyframes lf-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes lf-shine {
+  from {
+    transform: translateX(-130%) skewX(-20deg);
+  }
+  to {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+@keyframes lf-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes lf-gradient {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+@keyframes lf-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(36 88 216 / 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgb(36 88 216 / 0);
+  }
+}
+
+.animate-pop {
+  animation: lf-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.animate-drift {
+  animation: lf-drift 16s ease-in-out infinite;
+}
+.animate-sway {
+  animation: lf-sway 9s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+.animate-grow {
+  animation: lf-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: left center;
+}
+.animate-pulse-ring {
+  animation: lf-pulse-ring 2.2s ease-out infinite;
+}
+/* A light bar that sweeps across a card on hover. */
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  transform: translateX(-130%) skewX(-20deg);
+  pointer-events: none;
+}
+.group:hover .shine::after {
+  animation: lf-shine 0.9s ease;
+}
+.text-shimmer {
+  background-image: linear-gradient(90deg, #2458d8, #5f93f5, #1e3a5f, #2458d8);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lf-gradient 7s linear infinite;
+}
+
+/* Same shimmer for text on a dark background. */
+.text-shimmer-light {
+  background-image: linear-gradient(90deg, #ffffff, #bfd5fd, #add9e6, #ffffff);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lf-gradient 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-shimmer-light,
+  .animate-fade-up,
+  .animate-pop,
+  .animate-drift,
+  .animate-sway,
+  .animate-grow,
+  .animate-pulse-ring,
+  .text-shimmer {
+    animation: none;
+  }
+  .glass-hover {
+    transition: none;
+  }
+  .glass-hover:hover {
+    transform: none;
+  }
+}
