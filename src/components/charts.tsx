@@ -37,14 +37,21 @@ export function TrendChart({
   height?: number;
 }) {
   const long = data.length > 12;
+  const values = data.map((d) => d.value);
+  // Series 0 is a "bridge" drawn under the real line: missed days between two check-ins are filled in
+  // by straight-line interpolation and drawn dashed, so sparse weeks still read as one trend instead of
+  // lone dots. Series 1 holds only real check-ins (solid line, dots, tooltip).
+  const bridge = interpolateGaps(values);
   const discrete: NonNullable<NonNullable<ApexOptions["markers"]>["discrete"]> =
     dots && pointColor
-      ? data.flatMap((d, i) => (d.value === null ? [] : [{ seriesIndex: 0, dataPointIndex: i, fillColor: pointColor(d.value), strokeColor: "#ffffff", size: 5 }]))
+      ? data.flatMap((d, i) => (d.value === null ? [] : [{ seriesIndex: 1, dataPointIndex: i, fillColor: pointColor(d.value), strokeColor: "#ffffff", size: 6 }]))
       : [];
 
   const options: ApexOptions = chartOptions({
-    colors: [color],
-    fill: { type: "gradient", gradient: { opacityFrom: 0.32, opacityTo: 0 } },
+    colors: [color, color],
+    // monotoneCubic keeps the filled-in (collinear) stretches straight instead of wobbling like "smooth".
+    stroke: { width: [2, 3], dashArray: [6, 0], curve: "monotoneCubic" },
+    fill: { type: ["gradient", "solid"], opacity: [1, 0], gradient: { opacityFrom: 0.4, opacityTo: 0.02 } },
     xaxis: {
       categories: data.map((d) => d.title ?? d.label),
       tickAmount: long ? 6 : undefined,
@@ -52,11 +59,105 @@ export function TrendChart({
       tooltip: { enabled: false },
     },
     yaxis: { min: 0, max: 100, tickAmount: 4, labels: { formatter: (v: number) => `${Math.round(v)}` } },
-    markers: { size: dots ? 5 : 0, strokeWidth: 2, hover: { size: 7 }, discrete },
-    tooltip: { y: { formatter: (v: number | null) => (v === null || v === undefined ? "No check-in" : `${Math.round(v)}/100`) } },
+    markers: { size: dots ? [0, 5] : 0, strokeWidth: 2, hover: { size: 8 }, discrete },
+    legend: { show: false },
+    tooltip: {
+      enabledOnSeries: [1],
+      y: { formatter: (v: number | null) => (v === null || v === undefined ? "No check-in" : `${Math.round(v)}/100`) },
+    },
   });
 
-  return <Chart type="area" series={[{ name: label, data: data.map((d) => d.value) }]} options={options} height={height} label={label} />;
+  return (
+    <Chart
+      type="area"
+      series={[
+        { name: "Between check-ins", data: bridge },
+        { name: label, data: values },
+      ]}
+      options={options}
+      height={height}
+      label={label}
+    />
+  );
+}
+
+/**
+ * Bars + trend line on a 0-100 scale (dashboard "Detailed … Trend", 7 days).
+ * One bar per check-in, colored by `barColor` (the level color); missed days have no bar.
+ * The line runs over the bars through every check-in, bridging missed days, so the direction reads at a glance.
+ */
+export function TrendBarChart({
+  data,
+  barColor,
+  lineColor = CHART.navy,
+  label,
+  height = 280,
+}: {
+  data: Point[];
+  barColor: (value: number) => string;
+  lineColor?: string;
+  label: string;
+  height?: number;
+}) {
+  const values = data.map((d) => d.value);
+  const line = interpolateGaps(values);
+  const discrete: NonNullable<NonNullable<ApexOptions["markers"]>["discrete"]> = data.flatMap((d, i) =>
+    d.value === null ? [] : [{ seriesIndex: 1, dataPointIndex: i, fillColor: lineColor, strokeColor: "#ffffff", size: 5 }],
+  );
+
+  const options: ApexOptions = chartOptions({
+    // A function color lets each bar take its own level color; the second entry is the line.
+    colors: [({ value }: { value: number }) => barColor(value), lineColor],
+    stroke: { width: [0, 2.5], curve: "monotoneCubic" },
+    fill: {
+      type: ["gradient", "solid"],
+      gradient: { type: "vertical", shadeIntensity: 0, opacityFrom: 1, opacityTo: 0.55, stops: [0, 100] },
+    },
+    plotOptions: { bar: { columnWidth: "42%", borderRadius: 8, borderRadiusApplication: "end" } },
+    xaxis: {
+      categories: data.map((d) => d.title ?? d.label),
+      labels: { rotate: 0, style: { fontSize: "12px" } },
+      tooltip: { enabled: false },
+    },
+    yaxis: { min: 0, max: 100, tickAmount: 4, labels: { formatter: (v: number) => `${Math.round(v)}` } },
+    // Size 0 + discrete: dots only on real check-ins, none on the bridged (missed) days.
+    markers: { size: 0, strokeWidth: 0, hover: { size: 0 }, discrete },
+    legend: { show: false },
+    tooltip: {
+      shared: false,
+      intersect: false,
+      enabledOnSeries: [0],
+      y: { formatter: (v: number | null) => (v === null || v === undefined ? "No check-in" : `${Math.round(v)}/100`) },
+    },
+  });
+
+  return (
+    <Chart
+      type="line"
+      series={[
+        { name: "Score", type: "column", data: values },
+        { name: "Trend", type: "line", data: line },
+      ]}
+      options={options}
+      height={height}
+      label={label}
+    />
+  );
+}
+
+/** Fills null runs that sit between two values by linear interpolation; leading/trailing nulls stay null. */
+export function interpolateGaps(values: (number | null)[]): (number | null)[] {
+  const out = [...values];
+  let prev = -1;
+  values.forEach((v, i) => {
+    if (v === null) return;
+    if (prev >= 0 && i - prev > 1) {
+      const a = values[prev] as number;
+      for (let j = prev + 1; j < i; j++) out[j] = a + ((v - a) * (j - prev)) / (i - prev);
+    }
+    prev = i;
+  });
+  return out;
 }
 
 /**

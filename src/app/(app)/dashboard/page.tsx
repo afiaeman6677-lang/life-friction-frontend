@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AlertTriangle, ArrowRight, BarChart3, CalendarDays, Check, RotateCcw, Sun, Lightbulb, MessageCircleHeart, MoonStar, Sunrise, Sunset, TrendingUp, TrendingDown } from "lucide-react";
 import { Card, ErrorCard, Loading } from "@/components/ui";
-import { Gauge, TrendChart } from "@/components/charts";
+import { Gauge, TrendBarChart } from "@/components/charts";
 import { LEVEL_STROKE, LevelCard, LevelLegend } from "@/components/LevelCard";
 import { markInterventionActed } from "@/lib/api";
 import { levelForScore } from "@/lib/normalize";
@@ -162,10 +162,9 @@ export default function DashboardPage() {
           <p className="mb-3 text-center text-sm text-muted">Last 7 days</p>
           {d.trendAvailable ? (
             <>
-              <TrendChart
+              <TrendBarChart
                 label={`${metric} trend`}
-                color={LEVEL_STROKE[metric === "productivity" ? p.level : f.level]}
-                pointColor={(v) => LEVEL_STROKE[levelForScore(v)]}
+                barColor={(v) => LEVEL_STROKE[levelForScore(v)]}
                 data={trend.map((t) => ({ label: t.label, value: t[metric] }))}
               />
               <div className="mt-3 flex flex-col items-center gap-2">
